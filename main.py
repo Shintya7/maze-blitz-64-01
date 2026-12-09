@@ -6,36 +6,134 @@ when /input holds no .in file (the listing's sample check); in grading,
 stdin is closed and stdout is not read, so file mode is what counts.
 
 Each maze: fewest steps from 'S' to 'E' (4-directional, '#' walls), or -1.
-Method: breadth-first search over a flat grid padded with walls, one
-integer index per cell, no per-cell tuples or dicts — the reference shape
-the rules describe (0.09-0.21s per hidden test). Builder: replace with a
-faster search (e.g. bidirectional BFS) if it stays correct on every edge
-case in RULES.txt and beats this on the practice test.
+Method: bidirectional breadth-first search over a flat grid padded with
+walls, one integer index per cell, no per-cell tuples, dicts or sets.
+Distances are sign-encoded in a single int list: >0 means visited from
+'S' (stored depth + 1), <0 means visited from 'E' (stored -(depth + 1)),
+0 means unvisited. Each neighbour therefore costs one grid test and one
+distance test. Both frontiers expand one level per round, so their depths
+stay balanced. The first round that finds any meeting yields the shortest
+distance: no meeting can occur before round ceil(L/2), and the midpoint
+of a shortest path meets in that round, so the minimum candidate over
+the round is exactly L. If either frontier empties with no meeting,
+there is no path (-1): a path would force the exhausted side to have
+generated 'E' (or 'S'), which is visited by the other side.
 """
 import os
 import sys
-from collections import deque
 
 WALL = 35  # ord('#')
+INF = 1 << 30
 
 
-def bfs(grid, w, start, goal, n):
-    """Shortest steps from start to goal on the padded flat grid, or -1."""
-    dist = [-1] * n
-    dist[start] = 0
-    q = deque([start])
-    while q:
-        u = q.popleft()
-        du = dist[u] + 1
-        # Neighbours: left, right, up, down. Padding is '#', so no bounds
-        # check is needed and no step can wrap to another row.
-        for v in (u - 1, u + 1, u - w, u + w):
-            if grid[v] != WALL and dist[v] < 0:
-                if v == goal:
-                    return du
-                dist[v] = du
-                q.append(v)
-    return -1
+def solve_maze(grid, w, start, goal, n):
+    """Shortest steps S->E by bidirectional BFS, or -1 if unreachable."""
+    dist = [0] * n
+    dist[start] = 1
+    dist[goal] = -1
+    fa = [start]
+    fb = [goal]
+    g = grid
+    d = dist
+    wl = WALL
+    da = 0
+    db = 0
+    while True:
+        # One level out from S: new cells sit at depth da + 1 (stored da + 2).
+        # A neighbour visited from E (stored -(e + 1)) meets at da + 1 + e.
+        na = []
+        app = na.append
+        best = INF
+        nd = da + 2
+        for u in fa:
+            v = u - 1
+            if g[v] != wl:
+                dv = d[v]
+                if dv == 0:
+                    d[v] = nd
+                    app(v)
+                elif dv < 0 and da - dv < best:
+                    best = da - dv
+            v = u + 1
+            if g[v] != wl:
+                dv = d[v]
+                if dv == 0:
+                    d[v] = nd
+                    app(v)
+                elif dv < 0 and da - dv < best:
+                    best = da - dv
+            v = u - w
+            if g[v] != wl:
+                dv = d[v]
+                if dv == 0:
+                    d[v] = nd
+                    app(v)
+                elif dv < 0 and da - dv < best:
+                    best = da - dv
+            v = u + w
+            if g[v] != wl:
+                dv = d[v]
+                if dv == 0:
+                    d[v] = nd
+                    app(v)
+                elif dv < 0 and da - dv < best:
+                    best = da - dv
+        # Any meeting found while expanding from S is the shortest path:
+        # in the first meeting round its candidate equals L exactly.
+        if best < INF:
+            return best
+        if not na:
+            return -1
+        fa = na
+        da += 1
+        # One level out from E: new cells sit at depth db + 1 (stored
+        # -(db + 2)). A neighbour visited from S (stored a + 1) meets at
+        # db + 1 + a. Take the minimum over the whole level: a meeting in
+        # this round can read L + 1 before the midpoint meeting (L) is
+        # generated, so the first candidate found here is not enough.
+        nb = []
+        app = nb.append
+        best = INF
+        nd = -(db + 2)
+        for u in fb:
+            v = u - 1
+            if g[v] != wl:
+                dv = d[v]
+                if dv == 0:
+                    d[v] = nd
+                    app(v)
+                elif dv > 0 and db + dv < best:
+                    best = db + dv
+            v = u + 1
+            if g[v] != wl:
+                dv = d[v]
+                if dv == 0:
+                    d[v] = nd
+                    app(v)
+                elif dv > 0 and db + dv < best:
+                    best = db + dv
+            v = u - w
+            if g[v] != wl:
+                dv = d[v]
+                if dv == 0:
+                    d[v] = nd
+                    app(v)
+                elif dv > 0 and db + dv < best:
+                    best = db + dv
+            v = u + w
+            if g[v] != wl:
+                dv = d[v]
+                if dv == 0:
+                    d[v] = nd
+                    app(v)
+                elif dv > 0 and db + dv < best:
+                    best = db + dv
+        if best < INF:
+            return best
+        if not nb:
+            return -1
+        fb = nb
+        db += 1
 
 
 def solve(data):
@@ -60,7 +158,7 @@ def solve(data):
             e = line.find(b"E")
             if e >= 0:
                 goal = base + e
-        out.append(str(bfs(grid, w, start, goal, n)))
+        out.append(str(solve_maze(grid, w, start, goal, n)))
     return ("\n".join(out) + "\n").encode()
 
 
